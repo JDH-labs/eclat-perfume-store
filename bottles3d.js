@@ -541,6 +541,8 @@ class BottleViewer {
     this.paused = false;
     this.lastMoveTime = 0;
     this.lastFrameTime = 0;
+    this.environmentReady = false;
+    this.hasRenderedFrame = false;
     this.disposed = false;
     this.frame = 0;
     this.resources = { geometries: [], materials: [], textures: [] };
@@ -560,16 +562,13 @@ class BottleViewer {
 
   async start() {
     try {
-      const [gltf, environment] = await Promise.all([
-        loadModel(this.key),
-        loadEnvironment()
-      ]);
+      const environmentPromise = loadEnvironment();
+      const gltf = await loadModel(this.key);
       if (this.disposed) return;
 
       const width = Math.max(1, this.host.clientWidth);
       const height = Math.max(1, this.host.clientHeight);
       this.scene = new THREE.Scene();
-      this.scene.environment = environment;
       this.scene.environmentIntensity = 0.9;
 
       this.camera = new THREE.PerspectiveCamera(29, width / height, 0.1, 100);
@@ -636,11 +635,13 @@ class BottleViewer {
       }
       this.bindInteraction(this.renderer.domElement);
 
-      this.fallback.classList.add('bottle-3d-fallback');
-      this.host.classList.add('bottle-3d-ready');
-      this.host.setAttribute('data-3d-loaded', 'true');
       this.resizeObserver = new ResizeObserver(() => this.resize());
       this.resizeObserver.observe(this.host);
+
+      const environment = await environmentPromise;
+      if (this.disposed) return;
+      this.scene.environment = environment;
+      this.environmentReady = true;
       if (!this.paused) {
         this.frame = requestAnimationFrame(this.render);
       }
@@ -1011,7 +1012,7 @@ class BottleViewer {
   }
 
   render(time) {
-    if (this.disposed || this.paused || !this.renderer) return;
+    if (this.disposed || this.paused || !this.renderer || !this.environmentReady) return;
     const elapsed = this.lastFrameTime
       ? Math.min((time - this.lastFrameTime) / 1000, 0.05)
       : 1 / 60;
@@ -1098,6 +1099,12 @@ class BottleViewer {
     }
     this.updateSprayBurst();
     this.renderer.render(this.scene, this.camera);
+    if (!this.hasRenderedFrame) {
+      this.hasRenderedFrame = true;
+      this.fallback.classList.add('bottle-3d-fallback');
+      this.host.classList.add('bottle-3d-ready');
+      this.host.setAttribute('data-3d-loaded', 'true');
+    }
     if (!this.paused) this.frame = requestAnimationFrame(this.render);
   }
 
