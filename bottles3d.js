@@ -541,7 +541,6 @@ class BottleViewer {
     this.paused = false;
     this.lastMoveTime = 0;
     this.lastFrameTime = 0;
-    this.environmentReady = false;
     this.hasRenderedFrame = false;
     this.disposed = false;
     this.frame = 0;
@@ -638,13 +637,12 @@ class BottleViewer {
       this.resizeObserver = new ResizeObserver(() => this.resize());
       this.resizeObserver.observe(this.host);
 
-      const environment = await environmentPromise;
-      if (this.disposed) return;
-      this.scene.environment = environment;
-      this.environmentReady = true;
       if (!this.paused) {
         this.frame = requestAnimationFrame(this.render);
       }
+      environmentPromise.then((environment) => {
+        if (!this.disposed) this.scene.environment = environment;
+      });
     } catch (error) {
       this.dispose();
       console.error(`ÉCLAT ${this.key} 3D bottle could not be displayed; retaining its image fallback.`, error);
@@ -1012,7 +1010,7 @@ class BottleViewer {
   }
 
   render(time) {
-    if (this.disposed || this.paused || !this.renderer || !this.environmentReady) return;
+    if (this.disposed || this.paused || !this.renderer) return;
     const elapsed = this.lastFrameTime
       ? Math.min((time - this.lastFrameTime) / 1000, 0.05)
       : 1 / 60;
