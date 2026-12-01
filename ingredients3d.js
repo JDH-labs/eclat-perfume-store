@@ -41,6 +41,14 @@ function disposeAsset(gltf) {
   textures.forEach((texture) => texture.dispose());
 }
 
+function loadIngredientModel(key) {
+  const url = new URL(`./assets/models/${key}-ingredients.glb`, import.meta.url).href;
+  return loader.loadAsync(url).then(
+    (gltf) => ({ status: 'loaded', gltf }),
+    (error) => ({ status: 'failed', error })
+  );
+}
+
 class IngredientViewer {
   constructor(host, fallback, key) {
     this.host = host;
@@ -58,6 +66,7 @@ class IngredientViewer {
     this.lastFrameTime = 0;
     this.paused = false;
     this.loadId = 0;
+    this.hasRenderedFrame = false;
     this.disposed = false;
     this.onPointerDown = this.onPointerDown.bind(this);
     this.onPointerMove = this.onPointerMove.bind(this);
@@ -70,13 +79,13 @@ class IngredientViewer {
 
   async start() {
     try {
-      const environment = await loadEnvironment();
-      if (this.disposed) return;
+      const initialKey = this.key;
+      const environmentPromise = loadEnvironment();
+      const modelPromise = loadIngredientModel(initialKey);
 
       const width = Math.max(1, this.host.clientWidth);
       const height = Math.max(1, this.host.clientHeight);
       this.scene = new THREE.Scene();
-      this.scene.environment = environment;
       this.scene.environmentIntensity = 1.15;
       this.camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 100);
       this.camera.position.set(0, 0, 6.4);
@@ -133,7 +142,10 @@ class IngredientViewer {
       this.bindInteraction(this.renderer.domElement);
       this.resizeObserver = new ResizeObserver(() => this.resize());
       this.resizeObserver.observe(this.host);
-      await this.setFragrance(this.key);
+      environmentPromise.then((environment) => {
+        if (!this.disposed) this.scene.environment = environment;
+      });
+      await this.setFragrance(initialKey, modelPromise);
       if (!this.disposed && !this.paused) this.frame = requestAnimationFrame(this.render);
     } catch (error) {
       this.dispose();
@@ -141,15 +153,15 @@ class IngredientViewer {
     }
   }
 
-  async setFragrance(key) {
+  async setFragrance(key, modelPromise) {
     if (this.disposed || key === this.key && this.asset) return;
     this.key = key;
     if (!this.renderer) return;
     const loadId = ++this.loadId;
     try {
-      const gltf = await loader.loadAsync(
-        new URL(`./assets/models/${key}-ingredients.glb`, import.meta.url).href
-      );
+      const result = await (modelPromise || loadIngredientModel(key));
+      if (result.status === 'failed') throw result.error;
+      const { gltf } = result;
       if (this.disposed || loadId !== this.loadId) {
         disposeAsset(gltf);
         return;
@@ -179,7 +191,6 @@ class IngredientViewer {
       this.host.dataset.loadedFragrance = key;
       this.targetRotation.set(0.06, 0.22);
       this.angularVelocity.set(0, 0);
-      this.host.classList.add('ingredient-3d-ready');
       if (previousAsset) disposeAsset(previousAsset);
     } catch (error) {
       if (loadId === this.loadId && !this.disposed) {
@@ -351,6 +362,12 @@ class IngredientViewer {
       );
     }
     this.renderer.render(this.scene, this.camera);
+    if (!this.hasRenderedFrame
+      && this.model
+      && this.host.dataset.loadedFragrance === this.key) {
+      this.hasRenderedFrame = true;
+      this.host.classList.add('ingredient-3d-ready');
+    }
     this.frame = requestAnimationFrame(this.render);
   }
 
